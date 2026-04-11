@@ -3,158 +3,113 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard</title>
-    <!-- Include Chart.js library -->
-    <script src="[cdn.jsdelivr.net](https://cdn.jsdelivr.net/npm/chart.js)"></script>
+    <title>KPI Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; text-align: center; background: #f4f4f4; }
+        .kpi-container { display: flex; justify-content: center; gap: 20px; margin-bottom: 20px; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        #chart-wrapper { width: 80%; margin: auto; background: white; padding: 20px; border-radius: 8px; }
+    </style>
 </head>
 <body>
     <h1>KPI Dashboard</h1>
 
-    <div>
-        <h2>Training Completion: <span id="tc">Loading...</span></h2>
-        <h2>Attendance: <span id="att">Loading...</span></h2>
-        <h2>FHS: <span id="fhs">Loading...</span></h2>
+    <div class="kpi-container">
+        <div class="card"><h3>Training</h3><h2 id="tc">...</h2></div>
+        <div class="card"><h3>Attendance</h3><h2 id="att">...</h2></div>
+        <div class="card"><h3>FHS</h3><h2 id="fhs">...</h2></div>
     </div>
 
-    <div style="width: 80%; margin: auto;">
+    <div id="chart-wrapper">
         <canvas id="chart"></canvas>
     </div>
 
     <script>
-        // Your JavaScript code here (the code you provided)
+        // Use the raw CSV export URLs
         const urls = [
-            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vTirExrOos3QCTyBXJLN1IW_2pjNoRo5yWdGDokD4kiyi5pLReCFU5UzSw8Uf0AffV7edH97ZyvUDKL/pub?output=csv)",
-            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vRorVSVXm539LJUzuS3qiTyZpwcrBVpC2R5B4JxAM2ttjJlCADyQJ3SkqNJwsAeTSyTmukXbq6h6WXs/pub?output=csv)",
-            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vTKJzXFLBzCt77FWu00aMx78XlBD4e_IajIYnGmlUEgBmDN8E-gPmHle6LUO012rbR9sEHR99ptzzLt/pub?output=csv)",
-            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv)"
+            "https://docs.google.com/spreadsheets/d/e/2PACX-1vTirExrOos3QCTyBXJLN1IW_2pjNoRo5yWdGDokD4kiyi5pLReCFU5UzSw8Uf0AffV7edH97ZyvUDKL/pub?output=csv",
+            "https://docs.google.com/spreadsheets/d/e/2PACX-1vRorVSVXm539LJUzuS3qiTyZpwcrBVpC2R5B4JxAM2ttjJlCADyQJ3SkqNJwsAeTSyTmukXbq6h6WXs/pub?output=csv",
+            "https://docs.google.com/spreadsheets/d/e/2PACX-1vTKJzXFLBzCt77FWu00aMx78XlBD4e_IajIYnGmlUEgBmDN8E-gPmHle6LUO012rbR9sEHR99ptzzLt/pub?output=csv",
+            "https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv"
         ];
 
         let rawData = [];
 
-        // 🧠 CLEAN TEXT FUNCTION (IMPORTANT)
         function clean(v){
-            return (v || "")
-                .toString()
-                .replace(/"/g,"")
-                .trim()
-                .toLowerCase();
+            return (v || "").toString().replace(/"/g,"").trim().toLowerCase();
         }
 
-        // 📦 PARSER (ROBUST)
         function parseCSV(text){
-            return text
-                .split("\n")
-                .slice(1) // skip header row
-                .map(row => {
-                    const c = row.split(",");
-                    return {
-                        date: c[0] || "",
-                        location: c[1] || "",
-                        trainer: c[2] || "",
-                        kpi: clean(c[3]),
-                        value: parseFloat(c[4]) || 0
-                    };
-                })
-                .filter(d => d.kpi); // only include rows with a valid kpi
+            const rows = text.split("\n");
+            return rows.slice(1).map(row => {
+                const c = row.split(",");
+                if(c.length < 5) return null; 
+                return {
+                    kpi: clean(c[3]),
+                    value: parseFloat(c[4]) || 0
+                };
+            }).filter(d => d && d.kpi);
         }
 
-        // 🔄 LOAD ALL SHEETS
         async function loadAll(){
             let all = [];
             for(let url of urls){
-                try{
-                    const res = await fetch(url);
+                try {
+                    // Cache buster added to URL to ensure fresh data
+                    const res = await fetch(url + "&cache=" + new Date().getTime());
                     const text = await res.text();
                     all = all.concat(parseCSV(text));
-                }catch(e){
-                    console.error("FAILED URL:", url, e); // Added error logging for better debugging
+                } catch(e) {
+                    console.error("Fetch error:", e);
                 }
             }
             rawData = all;
             render();
         }
 
-        // 📊 RENDER KPI
         function render(){
             let tc=0, att=0, fhs=0;
-            let count_tc=0, count_att=0, count_fhs=0; // Renamed c1, c2, c3 for clarity
+            let c1=0, c2=0, c3=0;
 
-            rawData.forEach(d=>{
-                if(d.kpi.includes("training")){
-                    tc += d.value;
-                    count_tc++;
-                }
-                if(d.kpi.includes("attendance")){
-                    att += d.value;
-                    count_att++;
-                }
-                if(d.kpi.includes("fhs")){
-                    fhs += d.value;
-                    count_fhs++;
-                }
+            rawData.forEach(d => {
+                // Fixed: Searching for lowercase strings because of clean()
+                if(d.kpi.includes("training")) { tc += d.value; c1++; }
+                if(d.kpi.includes("attendance")) { att += d.value; c2++; }
+                if(d.kpi.includes("fhs")) { fhs += d.value; c3++; }
             });
 
-            // safe division
-            tc = count_tc ? tc/count_tc : 0;
-            att = count_att ? att/count_att : 0;
-            fhs = count_fhs ? fhs/count_fhs : 0;
+            const avgTc = c1 ? tc/c1 : 0;
+            const avgAtt = c2 ? att/c2 : 0;
+            const avgFhs = c3 ? fhs/c3 : 0;
 
-            // UI
-            document.getElementById("tc").innerText = (tc * 100).toFixed(1) + "%";
-            document.getElementById("att").innerText = (att * 100).toFixed(1) + "%";
-            document.getElementById("fhs").innerText = (fhs * 100).toFixed(1) + "%";
+            document.getElementById("tc").innerText = (avgTc * 100).toFixed(1) + "%";
+            document.getElementById("att").innerText = (avgAtt * 100).toFixed(1) + "%";
+            document.getElementById("fhs").innerText = (avgFhs * 100).toFixed(1) + "%";
 
-            // chart
-            draw(tc,att,fhs);
+            draw(avgTc, avgAtt, avgFhs);
         }
 
-        // 📈 CHART
         let chart;
-        function draw(tc,att,fhs){
-            if(chart) chart.destroy(); // Destroy existing chart before creating a new one
-
-            chart = new Chart(document.getElementById("chart"),{
-                type:"bar",
-                data:{
-                    labels:["Training Completion","Attendance","FHS"],
-                    datasets:[{
-                        label: 'KPI Percentage', // Added a label for the dataset
-                        data:[tc * 100, att * 100, fhs * 100],
-                        backgroundColor: [ // Optional: add some colors
-                            'rgba(75, 192, 192, 0.6)',
-                            'rgba(153, 102, 255, 0.6)',
-                            'rgba(255, 159, 64, 0.6)'
-                        ],
-                        borderColor: [
-                            'rgba(75, 192, 192, 1)',
-                            'rgba(153, 102, 255, 1)',
-                            'rgba(255, 159, 64, 1)'
-                        ],
-                        borderWidth: 1
+        function draw(tc, att, fhs){
+            const ctx = document.getElementById("chart").getContext("2d");
+            if(chart) chart.destroy();
+            chart = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: ["Training", "Attendance", "FHS"],
+                    datasets: [{
+                        label: "Performance %",
+                        data: [tc*100, att*100, fhs*100],
+                        backgroundColor: ["#4bc0c0", "#9966ff", "#ff9f40"]
                     }]
                 },
-                options: { // Optional: add options for better chart appearance
-                    responsive: true,
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            max: 100, // Assuming percentages
-                            title: {
-                                display: true,
-                                text: 'Percentage (%)'
-                            }
-                        }
-                    },
-                    plugins: {
-                        legend: {
-                            display: false // Hide legend if only one dataset
-                        }
-                    }
+                options: { 
+                    scales: { y: { beginAtZero: true, max: 100 } }
                 }
             });
         }
 
-        // Initial load and set interval
         loadAll();
         setInterval(loadAll, 60000);
     </script>
