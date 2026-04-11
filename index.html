@@ -1,17 +1,3 @@
-<h2>📊 Training Dashboard (Debug Mode)</h2>
-
-<div id="status">Loading data...</div>
-
-<div>
-  <h3>Training Completion: <span id="tc">--</span></h3>
-  <h3>Attendance: <span id="att">--</span></h3>
-  <h3>FHS: <span id="fhs">--</span></h3>
-</div>
-
-<canvas id="chart"></canvas>
-
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
 <script>
 
 const urls = [
@@ -21,65 +7,105 @@ const urls = [
 "https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv"
 ];
 
-let chart = null;
+let rawData = [];
 
-function log(msg){
-  document.getElementById("status").innerText = msg;
+// 🧠 CLEAN TEXT FUNCTION (IMPORTANT)
+function clean(v){
+return (v || "")
+.toString()
+.replace(/"/g,"")
+.trim()
+.toLowerCase();
 }
 
-async function load(){
+// 📦 PARSER (ROBUST)
+function parseCSV(text){
 
-try {
+return text
+.split("\n")
+.slice(1)
+.map(row => {
 
-log("Loading data...");
+const c = row.split(",");
+
+return {
+date: c[0] || "",
+location: c[1] || "",
+trainer: c[2] || "",
+kpi: clean(c[3]),
+value: parseFloat(c[4]) || 0
+};
+
+})
+.filter(d => d.kpi);
+
+}
+
+// 🔄 LOAD ALL SHEETS
+async function loadAll(){
 
 let all = [];
 
-for (let url of urls){
+for(let url of urls){
+
+try{
 
 const res = await fetch(url);
 const text = await res.text();
 
-const rows = text.split("\n").slice(1);
+all = all.concat(parseCSV(text));
 
-rows.forEach(r => {
-const c = r.split(",");
-all.push({
-kpi: c[3],
-value: parseFloat(c[4]) || 0
-});
-});
+}catch(e){
+console.log("FAILED URL:", url);
+}
 
 }
 
-let tc=0,att=0,fhs=0,c1=0,c2=0,c3=0;
+rawData = all;
 
-all.forEach(d=>{
-if(d.kpi==="Training Completion"){tc+=d.value;c1++}
-if(d.kpi==="Attendance"){att+=d.value;c2++}
-if(d.kpi==="FHS"){fhs+=d.value;c3++}
+render();
+
+}
+
+// 📊 RENDER KPI
+function render(){
+
+let tc=0,att=0,fhs=0;
+let c1=0,c2=0,c3=0;
+
+rawData.forEach(d=>{
+
+if(d.kpi.includes("training")){
+tc += d.value; c1++;
+}
+
+if(d.kpi.includes("attendance")){
+att += d.value; c2++;
+}
+
+if(d.kpi.includes("fhs")){
+fhs += d.value; c3++;
+}
+
 });
 
-tc = c1?tc/c1:0;
-att = c2?att/c2:0;
-fhs = c3?fhs/c3:0;
+// safe division
+tc = c1 ? tc/c1 : 0;
+att = c2 ? att/c2 : 0;
+fhs = c3 ? fhs/c3 : 0;
 
+// UI
 document.getElementById("tc").innerText = (tc*100).toFixed(1)+"%";
 document.getElementById("att").innerText = (att*100).toFixed(1)+"%";
 document.getElementById("fhs").innerText = (fhs*100).toFixed(1)+"%";
 
-log("Dashboard Loaded Successfully");
-
+// chart
 draw(tc,att,fhs);
 
-}catch(err){
-
-console.error(err);
-log("ERROR: " + err.message);
-
 }
 
-}
+// 📈 CHART
+let chart;
 
 function draw(tc,att,fhs){
 
@@ -88,7 +114,7 @@ if(chart) chart.destroy();
 chart = new Chart(document.getElementById("chart"),{
 type:"bar",
 data:{
-labels:["TC","Attendance","FHS"],
+labels:["Training Completion","Attendance","FHS"],
 datasets:[{
 data:[tc*100,att*100,fhs*100]
 }]
@@ -97,6 +123,7 @@ data:[tc*100,att*100,fhs*100]
 
 }
 
-load();
+loadAll();
+setInterval(loadAll,60000);
 
 </script>
