@@ -1,129 +1,162 @@
-<script>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard</title>
+    <!-- Include Chart.js library -->
+    <script src="[cdn.jsdelivr.net](https://cdn.jsdelivr.net/npm/chart.js)"></script>
+</head>
+<body>
+    <h1>KPI Dashboard</h1>
 
-const urls = [
-"https://docs.google.com/spreadsheets/d/e/2PACX-1vTirExrOos3QCTyBXJLN1IW_2pjNoRo5yWdGDokD4kiyi5pLReCFU5UzSw8Uf0AffV7edH97ZyvUDKL/pub?output=csv",
-"https://docs.google.com/spreadsheets/d/e/2PACX-1vRorVSVXm539LJUzuS3qiTyZpwcrBVpC2R5B4JxAM2ttjJlCADyQJ3SkqNJwsAeTSyTmukXbq6h6WXs/pub?output=csv",
-"https://docs.google.com/spreadsheets/d/e/2PACX-1vTKJzXFLBzCt77FWu00aMx78XlBD4e_IajIYnGmlUEgBmDN8E-gPmHle6LUO012rbR9sEHR99ptzzLt/pub?output=csv",
-"https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv"
-];
+    <div>
+        <h2>Training Completion: <span id="tc">Loading...</span></h2>
+        <h2>Attendance: <span id="att">Loading...</span></h2>
+        <h2>FHS: <span id="fhs">Loading...</span></h2>
+    </div>
 
-let rawData = [];
+    <div style="width: 80%; margin: auto;">
+        <canvas id="chart"></canvas>
+    </div>
 
-// 🧠 CLEAN TEXT FUNCTION (IMPORTANT)
-function clean(v){
-return (v || "")
-.toString()
-.replace(/"/g,"")
-.trim()
-.toLowerCase();
-}
+    <script>
+        // Your JavaScript code here (the code you provided)
+        const urls = [
+            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vTirExrOos3QCTyBXJLN1IW_2pjNoRo5yWdGDokD4kiyi5pLReCFU5UzSw8Uf0AffV7edH97ZyvUDKL/pub?output=csv)",
+            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vRorVSVXm539LJUzuS3qiTyZpwcrBVpC2R5B4JxAM2ttjJlCADyQJ3SkqNJwsAeTSyTmukXbq6h6WXs/pub?output=csv)",
+            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vTKJzXFLBzCt77FWu00aMx78XlBD4e_IajIYnGmlUEgBmDN8E-gPmHle6LUO012rbR9sEHR99ptzzLt/pub?output=csv)",
+            "[docs.google.com](https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv)"
+        ];
 
-// 📦 PARSER (ROBUST)
-function parseCSV(text){
+        let rawData = [];
 
-return text
-.split("\n")
-.slice(1)
-.map(row => {
+        // 🧠 CLEAN TEXT FUNCTION (IMPORTANT)
+        function clean(v){
+            return (v || "")
+                .toString()
+                .replace(/"/g,"")
+                .trim()
+                .toLowerCase();
+        }
 
-const c = row.split(",");
+        // 📦 PARSER (ROBUST)
+        function parseCSV(text){
+            return text
+                .split("\n")
+                .slice(1) // skip header row
+                .map(row => {
+                    const c = row.split(",");
+                    return {
+                        date: c[0] || "",
+                        location: c[1] || "",
+                        trainer: c[2] || "",
+                        kpi: clean(c[3]),
+                        value: parseFloat(c[4]) || 0
+                    };
+                })
+                .filter(d => d.kpi); // only include rows with a valid kpi
+        }
 
-return {
-date: c[0] || "",
-location: c[1] || "",
-trainer: c[2] || "",
-kpi: clean(c[3]),
-value: parseFloat(c[4]) || 0
-};
+        // 🔄 LOAD ALL SHEETS
+        async function loadAll(){
+            let all = [];
+            for(let url of urls){
+                try{
+                    const res = await fetch(url);
+                    const text = await res.text();
+                    all = all.concat(parseCSV(text));
+                }catch(e){
+                    console.error("FAILED URL:", url, e); // Added error logging for better debugging
+                }
+            }
+            rawData = all;
+            render();
+        }
 
-})
-.filter(d => d.kpi);
+        // 📊 RENDER KPI
+        function render(){
+            let tc=0, att=0, fhs=0;
+            let count_tc=0, count_att=0, count_fhs=0; // Renamed c1, c2, c3 for clarity
 
-}
+            rawData.forEach(d=>{
+                if(d.kpi.includes("training")){
+                    tc += d.value;
+                    count_tc++;
+                }
+                if(d.kpi.includes("attendance")){
+                    att += d.value;
+                    count_att++;
+                }
+                if(d.kpi.includes("fhs")){
+                    fhs += d.value;
+                    count_fhs++;
+                }
+            });
 
-// 🔄 LOAD ALL SHEETS
-async function loadAll(){
+            // safe division
+            tc = count_tc ? tc/count_tc : 0;
+            att = count_att ? att/count_att : 0;
+            fhs = count_fhs ? fhs/count_fhs : 0;
 
-let all = [];
+            // UI
+            document.getElementById("tc").innerText = (tc * 100).toFixed(1) + "%";
+            document.getElementById("att").innerText = (att * 100).toFixed(1) + "%";
+            document.getElementById("fhs").innerText = (fhs * 100).toFixed(1) + "%";
 
-for(let url of urls){
+            // chart
+            draw(tc,att,fhs);
+        }
 
-try{
+        // 📈 CHART
+        let chart;
+        function draw(tc,att,fhs){
+            if(chart) chart.destroy(); // Destroy existing chart before creating a new one
 
-const res = await fetch(url);
-const text = await res.text();
+            chart = new Chart(document.getElementById("chart"),{
+                type:"bar",
+                data:{
+                    labels:["Training Completion","Attendance","FHS"],
+                    datasets:[{
+                        label: 'KPI Percentage', // Added a label for the dataset
+                        data:[tc * 100, att * 100, fhs * 100],
+                        backgroundColor: [ // Optional: add some colors
+                            'rgba(75, 192, 192, 0.6)',
+                            'rgba(153, 102, 255, 0.6)',
+                            'rgba(255, 159, 64, 0.6)'
+                        ],
+                        borderColor: [
+                            'rgba(75, 192, 192, 1)',
+                            'rgba(153, 102, 255, 1)',
+                            'rgba(255, 159, 64, 1)'
+                        ],
+                        borderWidth: 1
+                    }]
+                },
+                options: { // Optional: add options for better chart appearance
+                    responsive: true,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100, // Assuming percentages
+                            title: {
+                                display: true,
+                                text: 'Percentage (%)'
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false // Hide legend if only one dataset
+                        }
+                    }
+                }
+            });
+        }
 
-all = all.concat(parseCSV(text));
-
-}catch(e){
-console.log("FAILED URL:", url);
-}
-
-}
-
-rawData = all;
-
-render();
-
-}
-
-// 📊 RENDER KPI
-function render(){
-
-let tc=0,att=0,fhs=0;
-let c1=0,c2=0,c3=0;
-
-rawData.forEach(d=>{
-
-if(d.kpi.includes("training")){
-tc += d.value; c1++;
-}
-
-if(d.kpi.includes("attendance")){
-att += d.value; c2++;
-}
-
-if(d.kpi.includes("fhs")){
-fhs += d.value; c3++;
-}
-
-});
-
-// safe division
-tc = c1 ? tc/c1 : 0;
-att = c2 ? att/c2 : 0;
-fhs = c3 ? fhs/c3 : 0;
-
-// UI
-document.getElementById("tc").innerText = (tc*100).toFixed(1)+"%";
-document.getElementById("att").innerText = (att*100).toFixed(1)+"%";
-document.getElementById("fhs").innerText = (fhs*100).toFixed(1)+"%";
-
-// chart
-draw(tc,att,fhs);
-
-}
-
-// 📈 CHART
-let chart;
-
-function draw(tc,att,fhs){
-
-if(chart) chart.destroy();
-
-chart = new Chart(document.getElementById("chart"),{
-type:"bar",
-data:{
-labels:["Training Completion","Attendance","FHS"],
-datasets:[{
-data:[tc*100,att*100,fhs*100]
-}]
-}
-});
-
-}
-
-loadAll();
-setInterval(loadAll,60000);
-
-</script>
+        // Initial load and set interval
+        loadAll();
+        setInterval(loadAll, 60000);
+    </script>
+</body>
+</html>
