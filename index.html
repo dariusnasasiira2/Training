@@ -1,98 +1,102 @@
+<h2>📊 Training Dashboard (Debug Mode)</h2>
+
+<div id="status">Loading data...</div>
+
+<div>
+  <h3>Training Completion: <span id="tc">--</span></h3>
+  <h3>Attendance: <span id="att">--</span></h3>
+  <h3>FHS: <span id="fhs">--</span></h3>
+</div>
+
+<canvas id="chart"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
 <script>
 
-// 🔴 YOUR 4 CSV SOURCES
 const urls = [
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vTirExrOos3QCTyBXJLN1IW_2pjNoRo5yWdGDokD4kiyi5pLReCFU5UzSw8Uf0AffV7edH97ZyvUDKL/pub?output=csv",
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRorVSVXm539LJUzuS3qiTyZpwcrBVpC2R5B4JxAM2ttjJlCADyQJ3SkqNJwsAeTSyTmukXbq6h6WXs/pub?output=csv",
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vTKJzXFLBzCt77FWu00aMx78XlBD4e_IajIYnGmlUEgBmDN8E-gPmHle6LUO012rbR9sEHR99ptzzLt/pub?output=csv",
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv"
+"https://docs.google.com/spreadsheets/d/e/2PACX-1vTirExrOos3QCTyBXJLN1IW_2pjNoRo5yWdGDokD4kiyi5pLReCFU5UzSw8Uf0AffV7edH97ZyvUDKL/pub?output=csv",
+"https://docs.google.com/spreadsheets/d/e/2PACX-1vRorVSVXm539LJUzuS3qiTyZpwcrBVpC2R5B4JxAM2ttjJlCADyQJ3SkqNJwsAeTSyTmukXbq6h6WXs/pub?output=csv",
+"https://docs.google.com/spreadsheets/d/e/2PACX-1vTKJzXFLBzCt77FWu00aMx78XlBD4e_IajIYnGmlUEgBmDN8E-gPmHle6LUO012rbR9sEHR99ptzzLt/pub?output=csv",
+"https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv"
 ];
 
-let rawData = [];
+let chart = null;
 
-// 🔥 LOAD ALL SHEETS
-async function loadAllData() {
-
-    let combined = [];
-
-    for (let url of urls) {
-        const res = await fetch(url);
-        const text = await res.text();
-
-        const rows = text.trim().split("\n").slice(1);
-
-        rows.forEach(r => {
-            const cols = r.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/);
-
-            combined.push({
-                date: cols[0],
-                location: cols[1],
-                trainer: cols[2],
-                kpi: cols[3],
-                value: parseFloat(cols[4])
-            });
-        });
-    }
-
-    rawData = combined;
-    renderDashboard();
+function log(msg){
+  document.getElementById("status").innerText = msg;
 }
 
-// 📊 RENDER KPI DASHBOARD
-function renderDashboard() {
+async function load(){
 
-    let tc = 0, att = 0, fhs = 0;
-    let c1 = 0, c2 = 0, c3 = 0;
+try {
 
-    rawData.forEach(d => {
-        if (!d.value) return;
+log("Loading data...");
 
-        if (d.kpi === "Training Completion") {
-            tc += d.value; c1++;
-        }
-        if (d.kpi === "Attendance") {
-            att += d.value; c2++;
-        }
-        if (d.kpi === "FHS") {
-            fhs += d.value; c3++;
-        }
-    });
+let all = [];
 
-    document.getElementById("tc").innerText =
-        ((tc / c1) * 100).toFixed(1) + "%";
+for (let url of urls){
 
-    document.getElementById("att").innerText =
-        ((att / c2) * 100).toFixed(1) + "%";
+const res = await fetch(url);
+const text = await res.text();
 
-    document.getElementById("fhs").innerText =
-        ((fhs / c3) * 100).toFixed(1) + "%";
+const rows = text.split("\n").slice(1);
 
-    drawChart(tc / c1, att / c2, fhs / c3);
+rows.forEach(r => {
+const c = r.split(",");
+all.push({
+kpi: c[3],
+value: parseFloat(c[4]) || 0
+});
+});
+
 }
 
-// 📈 CHART
-function drawChart(tc, att, fhs) {
+let tc=0,att=0,fhs=0,c1=0,c2=0,c3=0;
 
-    const ctx = document.getElementById("chart");
+all.forEach(d=>{
+if(d.kpi==="Training Completion"){tc+=d.value;c1++}
+if(d.kpi==="Attendance"){att+=d.value;c2++}
+if(d.kpi==="FHS"){fhs+=d.value;c3++}
+});
 
-    new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: ["Training Completion", "Attendance", "FHS"],
-            datasets: [{
-                label: "KPI %",
-                data: [
-                    tc * 100,
-                    att * 100,
-                    fhs * 100
-                ]
-            }]
-        }
-    });
+tc = c1?tc/c1:0;
+att = c2?att/c2:0;
+fhs = c3?fhs/c3:0;
+
+document.getElementById("tc").innerText = (tc*100).toFixed(1)+"%";
+document.getElementById("att").innerText = (att*100).toFixed(1)+"%";
+document.getElementById("fhs").innerText = (fhs*100).toFixed(1)+"%";
+
+log("Dashboard Loaded Successfully");
+
+draw(tc,att,fhs);
+
+}catch(err){
+
+console.error(err);
+log("ERROR: " + err.message);
+
 }
 
-// 🔄 AUTO REFRESH
-loadAllData();
-setInterval(loadAllData, 60000);
+}
+
+function draw(tc,att,fhs){
+
+if(chart) chart.destroy();
+
+chart = new Chart(document.getElementById("chart"),{
+type:"bar",
+data:{
+labels:["TC","Attendance","FHS"],
+datasets:[{
+data:[tc*100,att*100,fhs*100]
+}]
+}
+});
+
+}
+
+load();
 
 </script>
