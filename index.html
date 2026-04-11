@@ -2,40 +2,31 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Advanced Data Analytics</title>
+    <title>Deep Scan KPI Dashboard</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
-        body { font-family: sans-serif; margin: 30px; background: #f4f7f6; color: #333; }
-        .dashboard-header { text-align: center; margin-bottom: 40px; }
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; }
-        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
-        #debug-table { width: 100%; margin-top: 40px; border-collapse: collapse; background: white; }
-        #debug-table th, #debug-table td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 12px; }
-        .status-msg { padding: 10px; border-radius: 5px; margin-bottom: 20px; text-align: center; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; text-align: center; padding: 20px; }
+        .kpi-row { display: flex; justify-content: center; gap: 15px; margin-bottom: 30px; }
+        .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); min-width: 160px; }
+        .card h3 { margin: 0; color: #555; font-size: 14px; text-transform: uppercase; }
+        .card div { font-size: 32px; font-weight: bold; margin-top: 10px; color: #1a73e8; }
+        #chart-box { background: white; padding: 20px; border-radius: 12px; width: 80%; margin: auto; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        #log { font-family: monospace; font-size: 12px; color: #666; margin-top: 20px; text-align: left; max-width: 80%; margin: 20px auto; background: #eee; padding: 10px; }
     </style>
 </head>
 <body>
 
-    <div class="dashboard-header">
-        <h1>Sheet Intelligence Dashboard</h1>
-        <div id="status" class="status-msg" style="background: #e2e3e5;">Initializing Analytics...</div>
+    <h1>Live KPI Analytics</h1>
+    
+    <div class="kpi-row">
+        <div class="card"><h3>Training</h3><div id="tc">0.0%</div></div>
+        <div class="card"><h3>Attendance</h3><div id="att">0.0%</div></div>
+        <div class="card"><h3>FHS</h3><div id="fhs">0.0%</div></div>
     </div>
 
-    <div class="stats-grid">
-        <div class="card">
-            <h3>KPI Performance Averages</h3>
-            <canvas id="kpiChart"></canvas>
-        </div>
-        <div class="card">
-            <h3>Top Performing Categories</h3>
-            <canvas id="categoryChart"></canvas>
-        </div>
-    </div>
-
-    <div class="card" style="margin-top: 20px;">
-        <h3>Raw Data Inspection (First 10 rows)</h3>
-        <table id="debug-table"><thead><tr id="table-head"></tr></thead><tbody id="table-body"></tbody></table>
-    </div>
+    <div id="chart-box"><canvas id="myChart"></canvas></div>
+    
+    <div id="log">Status: Initializing scan...</div>
 
     <script>
         const urls = [
@@ -45,113 +36,87 @@
             "https://docs.google.com/spreadsheets/d/e/2PACX-1vRmis3vO9S96bfX-FYo2qWfs8Q1DVETgCg8abBs-szYM-aT-dI6t1wtvaBnVq8PEMsog9rNTrdRBV63/pub?output=csv"
         ];
 
-        async function startAnalysis() {
-            let masterDataset = [];
-            let status = document.getElementById('status');
+        let stats = {
+            training: { sum: 0, count: 0 },
+            attendance: { sum: 0, count: 0 },
+            fhs: { sum: 0, count: 0 }
+        };
+
+        async function updateDashboard() {
+            stats = { training: { sum: 0, count: 0 }, attendance: { sum: 0, count: 0 }, fhs: { sum: 0, count: 0 } };
+            const log = document.getElementById('log');
+            log.innerHTML = "";
 
             for (let url of urls) {
                 try {
-                    const res = await fetch(url);
-                    const text = await res.text();
-                    const parsed = parseSheet(text);
-                    masterDataset = masterDataset.concat(parsed);
+                    const res = await fetch(url + "&cachebuster=" + Date.now());
+                    const csv = await res.text();
+                    processCSV(csv);
+                    log.innerHTML += `Parsed sheet successfully.<br>`;
                 } catch (e) {
-                    console.error("Failed to load a sheet", e);
+                    log.innerHTML += `<span style="color:red">Error loading sheet: ${e.message}</span><br>`;
                 }
             }
-
-            if (masterDataset.length > 0) {
-                status.innerText = `Successfully analyzed ${masterDataset.length} rows of data.`;
-                status.style.background = "#d1e7dd";
-                generateAnalytics(masterDataset);
-                showDebugTable(masterDataset);
-            } else {
-                status.innerText = "Error: Connected to sheets, but they appear empty or improperly formatted.";
-                status.style.background = "#f8d7da";
-            }
+            render();
         }
 
-        function parseSheet(csvText) {
-            const lines = csvText.split("\n").filter(l => l.trim() !== "");
-            if (lines.length < 2) return [];
+        function processCSV(text) {
+            const rows = text.split("\n");
+            rows.forEach(row => {
+                const cells = row.split(",").map(c => c.trim().toLowerCase().replace(/"/g, ""));
+                
+                // Find any cell in this row that contains a number
+                const numericValue = cells.map(c => parseFloat(c)).find(val => !isNaN(val) && val !== null);
 
-            const headers = lines[0].split(",").map(h => h.trim().replace(/"/g, ""));
-            
-            return lines.slice(1).map(line => {
-                const values = line.split(",");
-                let rowObj = {};
-                headers.forEach((header, index) => {
-                    let val = values[index] ? values[index].trim().replace(/"/g, "") : "";
-                    // Automatically convert to numbers where possible
-                    rowObj[header] = isNaN(val) || val === "" ? val : parseFloat(val);
-                });
-                return rowObj;
+                if (numericValue !== undefined) {
+                    // Search entire row for keywords
+                    const rowText = cells.join(" ");
+                    if (rowText.includes("training")) { stats.training.sum += numericValue; stats.training.count++; }
+                    if (rowText.includes("attendance")) { stats.attendance.sum += numericValue; stats.attendance.count++; }
+                    if (rowText.includes("fhs")) { stats.fhs.sum += numericValue; stats.fhs.count++; }
+                }
             });
         }
 
-        function generateAnalytics(data) {
-            const keys = Object.keys(data[0]);
-            const numericKeys = keys.filter(k => typeof data[0][k] === 'number');
-            const labelKeys = keys.filter(k => typeof data[0][k] === 'string' && k.toLowerCase() !== 'date');
+        function render() {
+            const calc = (key) => {
+                if (stats[key].count === 0) return 0;
+                let avg = stats[key].sum / stats[key].count;
+                // If the value is 0.85, make it 85. If it's already 85, leave it.
+                return avg <= 1 ? avg * 100 : avg;
+            };
 
-            // 1. KPI Averages
-            const averages = numericKeys.map(key => {
-                const sum = data.reduce((a, b) => a + (b[key] || 0), 0);
-                return { label: key, value: (sum / data.length).toFixed(2) };
-            });
+            const t = calc('training');
+            const a = calc('attendance');
+            const f = calc('fhs');
 
-            renderBarChart('kpiChart', averages.map(a => a.label), averages.map(a => a.value), 'Average Value');
+            document.getElementById('tc').innerText = t.toFixed(1) + "%";
+            document.getElementById('att').innerText = a.toFixed(1) + "%";
+            document.getElementById('fhs').innerText = f.toFixed(1) + "%";
 
-            // 2. Category Performance (using the first text-based column found, like 'Location' or 'Trainer')
-            if (labelKeys.length > 0 && numericKeys.length > 0) {
-                const catKey = labelKeys[0];
-                const kpiKey = numericKeys[0];
-                const grouped = {};
-
-                data.forEach(row => {
-                    const cat = row[catKey];
-                    if (!grouped[cat]) grouped[cat] = { sum: 0, count: 0 };
-                    grouped[cat].sum += (row[kpiKey] || 0);
-                    grouped[cat].count++;
-                });
-
-                const catLabels = Object.keys(grouped);
-                const catValues = catLabels.map(l => (grouped[l].sum / grouped[l].count).toFixed(2));
-                renderBarChart('categoryChart', catLabels, catValues, `Avg ${kpiKey} by ${catKey}`);
-            }
+            drawChart(t, a, f);
         }
 
-        function renderBarChart(id, labels, values, title) {
-            new Chart(document.getElementById(id), {
+        let chart;
+        function drawChart(t, a, f) {
+            const ctx = document.getElementById('myChart').getContext('2d');
+            if (chart) chart.destroy();
+            chart = new Chart(ctx, {
                 type: 'bar',
                 data: {
-                    labels: labels,
+                    labels: ['Training', 'Attendance', 'FHS'],
                     datasets: [{
-                        label: title,
-                        data: values,
-                        backgroundColor: 'rgba(54, 162, 235, 0.7)',
-                        borderColor: 'rgba(54, 162, 235, 1)',
-                        borderWidth: 1
+                        label: 'Performance %',
+                        data: [t, a, f],
+                        backgroundColor: ['#4285f4', '#34a853', '#fbbc05']
                     }]
                 },
-                options: { scales: { y: { beginAtZero: true } } }
+                options: { scales: { y: { beginAtZero: true, max: 100 } } }
             });
         }
 
-        function showDebugTable(data) {
-            const head = document.getElementById('table-head');
-            const body = document.getElementById('table-body');
-            const keys = Object.keys(data[0]);
-
-            keys.forEach(k => head.innerHTML += `<th>${k}</th>`);
-            data.slice(0, 10).forEach(row => {
-                let tr = "<tr>";
-                keys.forEach(k => tr += `<td>${row[k]}</td>`);
-                body.innerHTML += tr + "</tr>";
-            });
-        }
-
-        startAnalysis();
+        updateDashboard();
+        setInterval(updateDashboard, 60000);
     </script>
 </body>
 </html>
